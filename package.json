@@ -1,0 +1,28 @@
+{
+  "name": "homedesign-suite",
+  "version": "1.0.0",
+  "description": "A comprehensive home design and planning application",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "npm run dev --workspace=@homedesign/backend",
+    "dev:frontend": "npm run dev --workspace=@homedesign/frontend",
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "lint": "npm run lint --workspaces",
+    "db:migrate": "npm run db:migrate --workspace=@homedesign/backend",
+    "db:seed": "npm run db:seed --workspace=@homedesign/backend",
+    "docker:build": "docker-compose build",
+    "docker:up": "docker-compose up -d",
+    "docker:down": "docker-compose down"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

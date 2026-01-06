@@ -1,0 +1,866 @@
+// Prisma Schema for HomeDesign Suite
+// Database: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USER MANAGEMENT ====================
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String
+  firstName     String
+  lastName      String
+  avatar        String?
+  role          UserRole  @default(USER)
+  isVerified    Boolean   @default(false)
+  preferences   Json      @default("{}")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+
+  // Relations
+  projects      Project[]
+  sharedProjects ProjectShare[]
+  comments      Comment[]
+  activities    Activity[]
+  sessions      Session[]
+
+  @@index([email])
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token        String   @unique
+  refreshToken String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  userAgent    String?
+  ipAddress    String?
+
+  @@index([userId])
+  @@index([token])
+}
+
+enum UserRole {
+  USER
+  PREMIUM
+  PROFESSIONAL
+  ADMIN
+}
+
+// ==================== PROJECT MANAGEMENT ====================
+
+model Project {
+  id          String        @id @default(uuid())
+  name        String
+  description String?
+  thumbnail   String?
+  status      ProjectStatus @default(DRAFT)
+  visibility  Visibility    @default(PRIVATE)
+  ownerId     String
+  owner       User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  
+  // Project Settings
+  settings    Json          @default("{}")
+  metadata    Json          @default("{}")
+
+  // Relations
+  designs           Design[]
+  landPlans         LandPlan[]
+  gardenPlans       GardenPlan[]
+  shares            ProjectShare[]
+  documents         Document[]
+  milestones        Milestone[]
+  budgetItems       BudgetItem[]
+  vendors           Vendor[]
+  comments          Comment[]
+  activities        Activity[]
+  versions          ProjectVersion[]
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+model ProjectShare {
+  id          String       @id @default(uuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission  Permission   @default(VIEW)
+  createdAt   DateTime     @default(now())
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+}
+
+model ProjectVersion {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version     Int
+  name        String?
+  snapshot    Json
+  createdAt   DateTime @default(now())
+  createdBy   String
+
+  @@unique([projectId, version])
+  @@index([projectId])
+}
+
+enum ProjectStatus {
+  DRAFT
+  PLANNING
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum Visibility {
+  PRIVATE
+  SHARED
+  PUBLIC
+}
+
+enum Permission {
+  VIEW
+  COMMENT
+  EDIT
+  ADMIN
+}
+
+// ==================== ARCHITECTURAL DESIGN MODULE ====================
+
+model Design {
+  id          String      @id @default(uuid())
+  projectId   String
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  type        DesignType
+  templateId  String?
+  template    Template?   @relation(fields: [templateId], references: [id])
+  
+  // Design Data (JSON for flexibility)
+  canvas      Json        @default("{}")  // Canvas settings (size, grid, etc.)
+  layers      Json        @default("[]")  // Layer management
+  elements    Json        @default("[]")  // All design elements
+  camera      Json        @default("{}")  // 3D camera position
+  
+  // Metadata
+  dimensions  Json        @default("{}")  // Overall dimensions
+  statistics  Json        @default("{}")  // Calculated stats
+  
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  // Relations
+  rooms       Room[]
+  floors      Floor[]
+
+  @@index([projectId])
+  @@index([type])
+}
+
+model Floor {
+  id          String   @id @default(uuid())
+  designId    String
+  design      Design   @relation(fields: [designId], references: [id], onDelete: Cascade)
+  level       Int      @default(0)
+  name        String
+  height      Float    @default(2.7)
+  elevation   Float    @default(0)
+  floorPlan   Json     @default("{}")
+  isBasement  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  rooms       Room[]
+
+  @@unique([designId, level])
+  @@index([designId])
+}
+
+model Room {
+  id          String    @id @default(uuid())
+  designId    String
+  design      Design    @relation(fields: [designId], references: [id], onDelete: Cascade)
+  floorId     String?
+  floor       Floor?    @relation(fields: [floorId], references: [id])
+  name        String
+  type        RoomType
+  
+  // Geometry
+  shape       Json      // Polygon points
+  area        Float     @default(0)
+  perimeter   Float     @default(0)
+  height      Float     @default(2.7)
+  
+  // Styling
+  wallColor   String    @default("#FFFFFF")
+  floorMaterial String  @default("hardwood")
+  ceilingType String    @default("flat")
+  
+  // Elements within room
+  elements    Json      @default("[]")
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([designId])
+  @@index([floorId])
+  @@index([type])
+}
+
+enum DesignType {
+  FLOOR_PLAN_2D
+  FLOOR_PLAN_3D
+  ELEVATION
+  SECTION
+  DETAIL
+}
+
+enum RoomType {
+  LIVING_ROOM
+  BEDROOM
+  BATHROOM
+  KITCHEN
+  DINING_ROOM
+  OFFICE
+  GARAGE
+  LAUNDRY
+  STORAGE
+  HALLWAY
+  STAIRCASE
+  BALCONY
+  PATIO
+  OTHER
+}
+
+// ==================== TEMPLATES & PRESETS ====================
+
+model Template {
+  id          String       @id @default(uuid())
+  name        String
+  description String?
+  thumbnail   String?
+  category    TemplateCategory
+  style       HouseStyle
+  data        Json
+  metadata    Json         @default("{}")
+  isPublic    Boolean      @default(true)
+  isPremium   Boolean      @default(false)
+  usageCount  Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  // Relations
+  designs     Design[]
+
+  @@index([category])
+  @@index([style])
+}
+
+enum TemplateCategory {
+  HOUSE
+  APARTMENT
+  STUDIO
+  COMMERCIAL
+  LANDSCAPE
+}
+
+enum HouseStyle {
+  MODERN
+  CONTEMPORARY
+  TRADITIONAL
+  COLONIAL
+  CRAFTSMAN
+  MEDITERRANEAN
+  VICTORIAN
+  FARMHOUSE
+  MINIMALIST
+  INDUSTRIAL
+  SCANDINAVIAN
+  OTHER
+}
+
+// ==================== LAND PREPARATION MODULE ====================
+
+model LandPlan {
+  id              String    @id @default(uuid())
+  projectId       String
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name            String
+  
+  // Site Information
+  lotSize         Float     // in square meters
+  lotDimensions   Json      // { width, depth, shape }
+  address         String?
+  coordinates     Json?     // { lat, lng }
+  
+  // Topography
+  topography      Json      @default("{}")  // Elevation data, contours
+  slopeAnalysis   Json      @default("{}")  // Slope percentages, directions
+  drainagePlan    Json      @default("{}")  // Drainage patterns, solutions
+  
+  // Soil & Foundation
+  soilType        SoilType  @default(LOAM)
+  soilData        Json      @default("{}")  // Detailed soil composition
+  foundationType  FoundationType @default(SLAB)
+  foundationPlan  Json      @default("{}")
+  
+  // Utilities
+  utilities       Json      @default("{}")  // Water, electric, gas, sewer lines
+  
+  // Compliance
+  setbacks        Json      @default("{}")  // Front, back, side setbacks
+  easements       Json      @default("[]")  // Easement areas
+  restrictions    Json      @default("[]")  // Building restrictions
+  
+  // Environmental
+  environmentalAssessment Json @default("{}")
+  treeSurvey      Json      @default("[]")  // Existing trees
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([projectId])
+}
+
+enum SoilType {
+  CLAY
+  SANDY
+  LOAM
+  SILT
+  PEAT
+  CHALK
+  ROCKY
+  MIXED
+}
+
+enum FoundationType {
+  SLAB
+  CRAWL_SPACE
+  BASEMENT
+  PIER_AND_BEAM
+  MAT_FOUNDATION
+  PILE_FOUNDATION
+}
+
+// ==================== GARDEN PLANNING MODULE ====================
+
+model GardenPlan {
+  id              String    @id @default(uuid())
+  projectId       String
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name            String
+  
+  // Canvas Data
+  canvas          Json      @default("{}")
+  elements        Json      @default("[]")
+  
+  // Garden Zones
+  zones           Json      @default("[]")  // Planting zones
+  sunlightMap     Json      @default("{}")  // Sun exposure analysis
+  
+  // Features
+  plants          GardenPlant[]
+  hardscapes      Hardscape[]
+  waterFeatures   WaterFeature[]
+  
+  // Climate & Season
+  hardinessZone   String?
+  season          Season    @default(SUMMER)
+  
+  // Budget
+  estimatedBudget Float     @default(0)
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([projectId])
+}
+
+model GardenPlant {
+  id              String      @id @default(uuid())
+  gardenPlanId    String
+  gardenPlan      GardenPlan  @relation(fields: [gardenPlanId], references: [id], onDelete: Cascade)
+  plantId         String
+  plant           Plant       @relation(fields: [plantId], references: [id])
+  
+  // Placement
+  position        Json        // { x, y }
+  quantity        Int         @default(1)
+  
+  // Status
+  plantedDate     DateTime?
+  status          PlantStatus @default(PLANNED)
+  
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([gardenPlanId])
+  @@index([plantId])
+}
+
+model Plant {
+  id                String    @id @default(uuid())
+  commonName        String
+  scientificName    String
+  category          PlantCategory
+  
+  // Characteristics
+  matureHeight      Float     // in meters
+  matureWidth       Float     // in meters
+  growthRate        GrowthRate
+  lifespan          String?
+  
+  // Requirements
+  sunRequirement    SunRequirement
+  waterRequirement  WaterRequirement
+  soilTypes         Json      @default("[]")
+  hardinessZones    Json      @default("[]")
+  
+  // Care
+  maintenanceLevel  MaintenanceLevel
+  pruningNeeds      String?
+  fertilizingNeeds  String?
+  
+  // Visual
+  flowerColor       String?
+  foliageColor      String?
+  bloomSeason       Json      @default("[]")
+  isEvergreen       Boolean   @default(false)
+  
+  // Additional
+  description       String?
+  image             String?
+  price             Float     @default(0)
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  gardenPlants      GardenPlant[]
+
+  @@index([category])
+  @@index([commonName])
+}
+
+model Hardscape {
+  id              String      @id @default(uuid())
+  gardenPlanId    String
+  gardenPlan      GardenPlan  @relation(fields: [gardenPlanId], references: [id], onDelete: Cascade)
+  type            HardscapeType
+  name            String
+  
+  // Geometry
+  shape           Json        // Path or polygon
+  area            Float       @default(0)
+  
+  // Material
+  material        String
+  color           String?
+  
+  // Cost
+  estimatedCost   Float       @default(0)
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([gardenPlanId])
+}
+
+model WaterFeature {
+  id              String          @id @default(uuid())
+  gardenPlanId    String
+  gardenPlan      GardenPlan      @relation(fields: [gardenPlanId], references: [id], onDelete: Cascade)
+  type            WaterFeatureType
+  name            String
+  
+  // Dimensions
+  dimensions      Json            // { length, width, depth }
+  
+  // Details
+  details         Json            @default("{}")
+  estimatedCost   Float           @default(0)
+  
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([gardenPlanId])
+}
+
+enum Season {
+  SPRING
+  SUMMER
+  FALL
+  WINTER
+}
+
+enum PlantCategory {
+  TREE
+  SHRUB
+  PERENNIAL
+  ANNUAL
+  GRASS
+  GROUND_COVER
+  VINE
+  SUCCULENT
+  VEGETABLE
+  HERB
+  FRUIT
+}
+
+enum GrowthRate {
+  SLOW
+  MODERATE
+  FAST
+}
+
+enum SunRequirement {
+  FULL_SUN
+  PARTIAL_SUN
+  PARTIAL_SHADE
+  FULL_SHADE
+}
+
+enum WaterRequirement {
+  LOW
+  MODERATE
+  HIGH
+  AQUATIC
+}
+
+enum MaintenanceLevel {
+  LOW
+  MODERATE
+  HIGH
+}
+
+enum PlantStatus {
+  PLANNED
+  ORDERED
+  PLANTED
+  ESTABLISHED
+  REMOVED
+}
+
+enum HardscapeType {
+  PATIO
+  WALKWAY
+  DRIVEWAY
+  DECK
+  FENCE
+  WALL
+  BORDER
+  PERGOLA
+  GAZEBO
+  FIRE_PIT
+  OUTDOOR_KITCHEN
+}
+
+enum WaterFeatureType {
+  POOL
+  POND
+  FOUNTAIN
+  WATERFALL
+  STREAM
+  HOT_TUB
+  IRRIGATION
+}
+
+// ==================== PROJECT MANAGEMENT ====================
+
+model Milestone {
+  id          String          @id @default(uuid())
+  projectId   String
+  project     Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  dueDate     DateTime?
+  status      MilestoneStatus @default(PENDING)
+  order       Int             @default(0)
+  
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([projectId])
+  @@index([status])
+}
+
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  DELAYED
+  CANCELLED
+}
+
+model BudgetItem {
+  id          String         @id @default(uuid())
+  projectId   String
+  project     Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  category    BudgetCategory
+  name        String
+  description String?
+  
+  estimated   Float          @default(0)
+  actual      Float          @default(0)
+  
+  vendorId    String?
+  vendor      Vendor?        @relation(fields: [vendorId], references: [id])
+  
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([projectId])
+  @@index([category])
+}
+
+enum BudgetCategory {
+  LAND
+  FOUNDATION
+  STRUCTURE
+  ROOFING
+  EXTERIOR
+  INTERIOR
+  ELECTRICAL
+  PLUMBING
+  HVAC
+  LANDSCAPING
+  PERMITS
+  DESIGN
+  LABOR
+  MATERIALS
+  EQUIPMENT
+  CONTINGENCY
+  OTHER
+}
+
+model Vendor {
+  id          String       @id @default(uuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  category    VendorCategory
+  
+  // Contact
+  email       String?
+  phone       String?
+  website     String?
+  address     String?
+  
+  // Details
+  notes       String?
+  rating      Int?         @db.SmallInt
+  
+  // Relations
+  budgetItems BudgetItem[]
+  
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([projectId])
+  @@index([category])
+}
+
+enum VendorCategory {
+  ARCHITECT
+  CONTRACTOR
+  ELECTRICIAN
+  PLUMBER
+  LANDSCAPER
+  SUPPLIER
+  CONSULTANT
+  OTHER
+}
+
+model Document {
+  id          String       @id @default(uuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  type        DocumentType
+  
+  // File info
+  filename    String
+  mimeType    String
+  size        Int
+  path        String
+  
+  // Metadata
+  description String?
+  tags        Json         @default("[]")
+  
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([projectId])
+  @@index([type])
+}
+
+enum DocumentType {
+  PLAN
+  PERMIT
+  CONTRACT
+  INVOICE
+  RECEIPT
+  PHOTO
+  REPORT
+  SPECIFICATION
+  OTHER
+}
+
+// ==================== COLLABORATION & ACTIVITY ====================
+
+model Comment {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  content     String
+  parentId    String?
+  parent      Comment? @relation("CommentReplies", fields: [parentId], references: [id])
+  replies     Comment[] @relation("CommentReplies")
+  
+  // Context (what element/location the comment is about)
+  context     Json?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([userId])
+  @@index([parentId])
+}
+
+model Activity {
+  id          String       @id @default(uuid())
+  projectId   String
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  action      ActivityType
+  description String
+  metadata    Json         @default("{}")
+  
+  createdAt   DateTime     @default(now())
+
+  @@index([projectId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+enum ActivityType {
+  CREATED
+  UPDATED
+  DELETED
+  SHARED
+  EXPORTED
+  COMMENTED
+  MILESTONE_COMPLETED
+  STATUS_CHANGED
+}
+
+// ==================== MATERIALS & RESOURCES ====================
+
+model Material {
+  id          String           @id @default(uuid())
+  name        String
+  category    MaterialCategory
+  
+  // Visual
+  texture     String?
+  color       String?
+  thumbnail   String?
+  
+  // Properties
+  properties  Json             @default("{}")
+  
+  // Cost
+  unitPrice   Float            @default(0)
+  unit        String           @default("sqm")
+  
+  isDefault   Boolean          @default(false)
+  
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([category])
+}
+
+enum MaterialCategory {
+  FLOORING
+  WALL
+  CEILING
+  ROOFING
+  EXTERIOR
+  COUNTERTOP
+  CABINET
+  FIXTURE
+  FURNITURE
+  DECOR
+}
+
+// ==================== FURNITURE & FIXTURES ====================
+
+model FurnitureItem {
+  id          String           @id @default(uuid())
+  name        String
+  category    FurnitureCategory
+  
+  // Dimensions
+  width       Float
+  depth       Float
+  height      Float
+  
+  // Visual
+  model3d     String?          // Path to 3D model
+  thumbnail   String?
+  color       String?
+  
+  // Metadata
+  brand       String?
+  price       Float            @default(0)
+  
+  isDefault   Boolean          @default(false)
+  
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([category])
+}
+
+enum FurnitureCategory {
+  SEATING
+  TABLE
+  STORAGE
+  BED
+  DESK
+  APPLIANCE
+  LIGHTING
+  DOOR
+  WINDOW
+  PLUMBING_FIXTURE
+  OTHER
+}
